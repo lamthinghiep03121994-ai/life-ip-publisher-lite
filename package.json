@@ -1,0 +1,23 @@
+{
+  "name": "life-ip-publisher-lite",
+  "version": "1.0.0",
+  "description": "生活化IP发布工作台 · 三平台精简版（抖音、小红书、微信视频号）",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "bin": {
+    "life-ip-lite": "src/hub.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lamthinghiep03121994-ai/life-ip-publisher-lite.git"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "start": "node scripts/open.mjs",
+    "demo": "node src/demo.mjs",
+    "test": "node --test \"tests/*.test.mjs\""
+  }
+}

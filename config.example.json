@@ -1,0 +1,51 @@
+{
+  "name": "生活化IP · 三平台精简版",
+  "edition": "lite",
+  "plugin": "store",
+  "driver": "direct",
+  "chromePort": 9345,
+  "chromeProfile": "./chrome-profile",
+  "rootPath": "./data/projects",
+  "batches": [
+    [
+      "douyin",
+      "xhs"
+    ],
+    [
+      "channels"
+    ]
+  ],
+  "auto": [],
+  "manual": [
+    "douyin",
+    "xhs",
+    "channels"
+  ],
+  "disabled": [],
+  "keepAlive": [],
+  "sampleHours": 6,
+  "scheduleOffsets": {
+    "channels": 30
+  },
+  "brand": {
+    "badge": "生活化IP",
+    "requiredTag": "",
+    "coverStyle": "A",
+    "slots": [
+      "09:00",
+      "12:30",
+      "18:30"
+    ]
+  },
+  "schedules": {
+    "daemon": {
+      "mode": "interval",
+      "minutes": 60
+    }
+  },
+  "web": {
+    "port": 8799,
+    "host": "127.0.0.1",
+    "key": "请运行 node scripts/setup.mjs 自动生成本机口令"
+  }
+}

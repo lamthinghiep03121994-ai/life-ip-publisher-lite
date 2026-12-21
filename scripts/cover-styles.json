@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "defaultStyle": "A",
+  "safeZones": {
+    "3x4": "竖屏 3:4（1080×1440）：所有关键文字放在画面下 1/3 区域（距底部留出 14% 安全边避开抖音文案区，右侧留出 12% 避开点赞评论栏），人物面部位于画面中上黄金区，严禁文字遮挡眼睛与嘴巴。",
+    "4x3": "横屏 4:3（1440×1080）：人物置于画面右侧 45% 清晰展示，文字区集中在左侧 55% 柔和压暗区域，四周保留 8% 安全边距。",
+    "16x9": "横屏 16:9（1920×1080）：人物置于画面右侧 45%，左侧 55% 放置高对比主副大标题与品牌标签，四周保留 8% 安全边距。"
+  },
+  "styles": {
+    "A": {
+      "name": "生活化实拍·暖调高级感",
+      "tagline": "真实人物质感 + 暖光氛围 + 白黄高对比大字",
+      "bestFor": "口播分享、生活化IP、实战经验、真实老板/主理人出镜",
+      "aiPromptTemplate": "基于参考图中的真实出镜人物与真实环境，生成一张极具点击欲的中国短视频高级封面图（比例 {{aspectRatio}}）。\n【人物与画面要求】\n1. 严格保留参考图中人物的真实五官、表情神态、发型与穿着，严禁换脸或过度磨皮网红化。\n2. 提升整体画面影棚级质感：柔和温暖的自然主光打亮面部，背景适度浅景深虚化，色调温暖通透、干净高级，保留生活化真实感。\n3. 画面下方做自然的暖深色渐变过渡，确保文字区域高对比清晰易读。\n【文字排版要求（必须清晰准确无错字）】\n- 左上角放置半透明暖深色微圆角胶囊小标签，白色简洁无衬线字：「{{badge}}」\n- 画面下半安全区放两行大号粗体无衬线中文主标题（左对齐或居中对齐，字间距紧实高级，轻微柔和暗投影）：\n  第一行（纯白粗体大字）：「{{titleTop}}」\n  第二行（亮暖金色 #FFD84D 粗体大字，视觉重心）：「{{titleBottom}}」\n- 安全区规范：{{safeZone}}\n- 严禁出现除上述指定文案外的任何多余水印、乱码或英文装饰字。{{extraNote}}",
+      "render": {
+        "theme": "warm-editorial",
+        "accent": "#FFD84D",
+        "topColor": "#FFFFFF",
+        "bottomColor": "#FFD84D",
+        "badgeBg": "rgba(22, 18, 14, 0.62)",
+        "badgeBorder": "rgba(255, 216, 77, 0.55)",
+        "badgeColor": "#FFF8E1",
+        "gradient3x4": "linear-gradient(180deg, rgba(18,14,10,0.22) 0%, rgba(18,14,10,0.0) 24%, rgba(18,14,10,0.0) 50%, rgba(18,14,10,0.78) 76%, rgba(12,9,6,0.95) 100%)",
+        "gradientWide": "linear-gradient(90deg, rgba(14,11,8,0.95) 0%, rgba(18,14,10,0.86) 44%, rgba(18,14,10,0.32) 64%, rgba(18,14,10,0.0) 80%)",
+        "photoFilter": "contrast(1.05) saturate(1.08) brightness(1.02)",
+        "align": "left"
+      }
+    },
+    "B": {
+      "name": "黑金杂志·强观点人物风",
+      "tagline": "深邃暗调影棚光 + 金属质感金白大字",
+      "bestFor": "商业认知、底层逻辑、深度拆解、高客单/老板IP",
+      "aiPromptTemplate": "基于参考图中的真实出镜人物，生成一张商业人物杂志感短视频封面（比例 {{aspectRatio}}）。\n【人物与画面要求】\n1. 严格保持参考图人物真实五官、服装与表情，增强立体侧逆光与高级影棚明暗对比。\n2. 背景压暗为深炭黑暖灰质感，人物主体锐利突出，呈现财经/商业人物访谈封面质感。\n【文字排版要求（必须清晰准确无错字）】\n- 顶部精致细框金线角标，暖香槟金色小字：「{{badge}}」\n- 下方安全区两行杂志级极粗无衬线大字：\n  第一行（香槟金渐变 #F5D07A 粗体）：「{{titleTop}}」\n  第二行（纯净白 #FFFFFF 特粗大字，下方配一条极细金色装饰线）：「{{titleBottom}}」\n- 安全区规范：{{safeZone}}\n- 极简克制，不要杂乱贴纸和多余装饰文字。{{extraNote}}",
+      "render": {
+        "theme": "black-gold",
+        "accent": "#F2C96B",
+        "topColor": "#F5D07A",
+        "bottomColor": "#FFFFFF",
+        "badgeBg": "rgba(10, 10, 12, 0.72)",
+        "badgeBorder": "rgba(242, 201, 107, 0.8)",
+        "badgeColor": "#F5D07A",
+        "gradient3x4": "linear-gradient(180deg, rgba(8,8,10,0.38) 0%, rgba(8,8,10,0.05) 26%, rgba(8,8,10,0.12) 48%, rgba(8,8,10,0.88) 74%, rgba(6,6,8,0.98) 100%)",
+        "gradientWide": "linear-gradient(90deg, rgba(7,7,9,0.98) 0%, rgba(9,9,12,0.92) 46%, rgba(9,9,12,0.38) 66%, rgba(9,9,12,0.0) 84%)",
+        "photoFilter": "contrast(1.12) saturate(0.88) brightness(0.96)",
+        "align": "left",
+        "accentBar": true
+      }
+    },
+    "C": {
+      "name": "极简清爽·知性干货卡",
+      "tagline": "呼吸感留白卡片 + 高对比黑橙重点字",
+      "bestFor": "方法论、操作清单、教程复盘、小红书/视频号高收藏干货",
+      "aiPromptTemplate": "基于参考图中的真实出镜人物，生成一张高点击率的知性极简干货风短视频封面（比例 {{aspectRatio}}）。\n【人物与画面要求】\n1. 严格保留人物真实五官与自然亲和神态，整体光线明亮通透干净，肤色自然健康。\n2. 画面下方设计一张圆角纯净米白质感卡片浮层，营造小红书/播客爆款知识感。\n【文字排版要求（必须清晰准确无错字）】\n- 左上角暖橙色实心小胶囊标签，白字：「{{badge}}」\n- 下方清爽米白卡片内排两行清晰粗黑体大字：\n  第一行（深炭黑 #1A1A1A 粗体）：「{{titleTop}}」\n  第二行（高质感活力橙红 #E84A27 粗体强调）：「{{titleBottom}}」\n- 安全区规范：{{safeZone}}\n- 干净克制、无杂乱贴纸、无错别字。{{extraNote}}",
+      "render": {
+        "theme": "clean-card",
+        "accent": "#E84A27",
+        "topColor": "#18181B",
+        "bottomColor": "#E84A27",
+        "badgeBg": "#E84A27",
+        "badgeBorder": "rgba(255,255,255,0.25)",
+        "badgeColor": "#FFFFFF",
+        "cardMode": true,
+        "cardBg": "rgba(252, 250, 246, 0.95)",
+        "gradient3x4": "linear-gradient(180deg, rgba(0,0,0,0.16) 0%, rgba(0,0,0,0) 22%, rgba(0,0,0,0) 68%, rgba(0,0,0,0.22) 100%)",
+        "gradientWide": "linear-gradient(90deg, rgba(252,250,246,0.98) 0%, rgba(252,250,246,0.96) 48%, rgba(252,250,246,0.0) 64%)",
+        "photoFilter": "contrast(1.03) saturate(1.05) brightness(1.05)",
+        "align": "left"
+      }
+    },
+    "D": {
+      "name": "电影暗调·情绪反差风",
+      "tagline": "深邃电影感暗角 + 居中强张力大标题",
+      "bestFor": "真实故事、踩坑反思、认知颠覆、情绪共鸣口播",
+      "aiPromptTemplate": "基于参考图中的真实出镜人物，生成一张具有电影剧照质感的情绪口播短视频封面（比例 {{aspectRatio}}）。\n【人物与画面要求】\n1. 严格保留人物真实相貌与微妙情绪表情，背景大幅虚化并加入高级青橙电影调色与柔和四周暗角。\n2. 人物面部有细腻伦勃朗侧光，极具叙事感与沉浸感。\n【文字排版要求（必须清晰准确无错字）】\n- 顶部居中极简半透明小标签：「{{badge}}」\n- 下半安全区居中排两行有张力的粗体中文大字：\n  第一行（柔和象牙白 #F8FAFC）：「{{titleTop}}」\n  第二行（炙热琥珀橙 #FF9F1C 特粗大字）：「{{titleBottom}}」\n- 安全区规范：{{safeZone}}\n- 严禁出现多余英文或乱码。{{extraNote}}",
+      "render": {
+        "theme": "cinema-mood",
+        "accent": "#FF9F1C",
+        "topColor": "#F8FAFC",
+        "bottomColor": "#FF9F1C",
+        "badgeBg": "rgba(15, 23, 42, 0.55)",
+        "badgeBorder": "rgba(255, 255, 255, 0.28)",
+        "badgeColor": "#E2E8F0",
+        "gradient3x4": "radial-gradient(circle at 50% 34%, rgba(0,0,0,0) 24%, rgba(7,11,18,0.55) 70%, rgba(4,7,12,0.96) 100%)",
+        "gradientWide": "linear-gradient(90deg, rgba(5,9,16,0.96) 0%, rgba(8,14,24,0.88) 44%, rgba(8,14,24,0.28) 66%, rgba(8,14,24,0.0) 86%)",
+        "photoFilter": "contrast(1.14) saturate(0.95) brightness(0.94)",
+        "align": "center"
+      }
+    },
+    "E": {
+      "name": "高饱和·痛点避坑大字报",
+      "tagline": "强冲击红黄警示条 + 粗描边大字抓停留",
+      "bestFor": "反常识观点、避坑指南、痛点直击、强流量拉新",
+      "aiPromptTemplate": "基于参考图中的真实出镜人物，生成一张在信息流里一眼抓停的高对比短视频封面（比例 {{aspectRatio}}）。\n【人物与画面要求】\n1. 严格保留人物真实五官与生动讲演表情，提升锐度与画面明亮度。\n2. 下半区做深暗底衬托高饱和警示标签和超大粗体文字。\n【文字排版要求（必须清晰准确无错字）】\n- 左上角亮红色高对比胶囊角标，白字：「{{badge}}」\n- 下半安全区两行超大号特粗黑体字：\n  第一行（荧光柠檬黄 #FFE600 粗体配深黑细描边）：「{{titleTop}}」\n  第二行（纯白 #FFFFFF 特粗大字，放在深红底色高亮条或强暗底上）：「{{titleBottom}}」\n- 安全区规范：{{safeZone}}\n- 冲击力强但排版整齐高级，杜绝低质杂乱感与错别字。{{extraNote}}",
+      "render": {
+        "theme": "high-impact",
+        "accent": "#FFE600",
+        "topColor": "#FFE600",
+        "bottomColor": "#FFFFFF",
+        "bottomHighlightBg": "#D92626",
+        "badgeBg": "#D92626",
+        "badgeBorder": "rgba(255, 230, 0, 0.85)",
+        "badgeColor": "#FFFFFF",
+        "gradient3x4": "linear-gradient(180deg, rgba(0,0,0,0.24) 0%, rgba(0,0,0,0) 24%, rgba(0,0,0,0.05) 48%, rgba(12,12,14,0.86) 74%, rgba(8,8,10,0.97) 100%)",
+        "gradientWide": "linear-gradient(90deg, rgba(10,10,12,0.96) 0%, rgba(12,12,14,0.9) 46%, rgba(12,12,14,0.3) 66%, rgba(12,12,14,0.0) 82%)",
+        "photoFilter": "contrast(1.1) saturate(1.12) brightness(1.02)",
+        "align": "left"
+      }
+    },
+    "F": {
+      "name": "科技青蓝·效率实战风",
+      "tagline": "现代深蓝科技渐变 + 青白清爽层次",
+      "bestFor": "AI实战、工作流演示、效率工具、自动化案例",
+      "aiPromptTemplate": "基于参考图中的真实出镜人物，生成一张现代简洁的科技实战类短视频封面（比例 {{aspectRatio}}）。\n【人物与画面要求】\n1. 严格保留人物真实五官与自然神态，整体干净利落、现代专业。\n2. 底部与边缘融入细腻的深海蓝渐变与微弱青色科技光晕，不浮夸、极具现代产品质感。\n【文字排版要求（必须清晰准确无错字）】\n- 左上角深蓝半透明毛玻璃胶囊角标，亮青边框与白字：「{{badge}}」\n- 下半安全区两行利落现代无衬线粗体大字：\n  第一行（纯净白 #FFFFFF）：「{{titleTop}}」\n  第二行（高质感电光青 #38BDF8 粗体）：「{{titleBottom}}」\n- 安全区规范：{{safeZone}}\n- 干净克制，禁止出现杂乱代码乱码或多余英文。{{extraNote}}",
+      "render": {
+        "theme": "tech-cyan",
+        "accent": "#38BDF8",
+        "topColor": "#FFFFFF",
+        "bottomColor": "#38BDF8",
+        "badgeBg": "rgba(8, 20, 38, 0.72)",
+        "badgeBorder": "rgba(56, 189, 248, 0.75)",
+        "badgeColor": "#E0F2FE",
+        "gradient3x4": "linear-gradient(180deg, rgba(7,17,33,0.28) 0%, rgba(7,17,33,0) 26%, rgba(7,17,33,0.08) 50%, rgba(7,17,33,0.88) 76%, rgba(5,12,24,0.98) 100%)",
+        "gradientWide": "linear-gradient(90deg, rgba(5,12,24,0.97) 0%, rgba(7,17,33,0.9) 46%, rgba(7,17,33,0.34) 66%, rgba(7,17,33,0.0) 84%)",
+        "photoFilter": "contrast(1.06) saturate(1.04) brightness(1.02)",
+        "align": "left",
+        "accentBar": true
+      }
+    }
+  }
+}

@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f5f5f7">
+<title>生活化IP · 三平台精简版</title>
+<meta name="apple-mobile-web-app-title" content="生活化IP">
+<link rel="apple-touch-icon" href="/static/icon-180.png?v=lite1">
+<link rel="icon" href="/static/icon-180.png?v=lite1">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/static/mt.css?v=lite1">
+
+</head>
+<body>
+<div class="bgfx"><i></i><i></i><i></i></div>
+<div class="page" id="app"><div class="empty" style="height:60vh">加载中…</div></div>
+<script src="/static/mt.js?v=lite1"></script>
+<script>
+let scheduleEditor = null;
+let O = null, I = null, F = {}, timer = null, pick = null;
+const toasted = new Set();
+let doctorPrimed = false;
+function doctorMsg(a, h) {
+  if (!a.ok) { const err = String(a.tail || '').split('\n').map(s => s.trim()).filter(Boolean).slice(-1)[0]; return `体检失败${err ? '：' + err : ''}`; }
+  const ps = (h.platforms || []).filter(p => !p.disabled && (!a.platform || p.id === a.platform));
+  if (a.platform) {
+    const p = (h.platforms || []).find(x => x.id === a.platform) || ps[0];
+    if (!p) return `${PN[a.platform] || a.platform}：体检完成`;
+    if (p.state === 'ok') return `${p.name || PN[p.id] || p.id}：已登录`;
+    if (p.state === 'out') return `${p.name || PN[p.id] || p.id}：未登录${p.reason ? ' · ' + p.reason : ''}`;
+    return `${p.name || PN[p.id] || p.id}：还没检查到状态`;
+  }
+  const ok = ps.filter(p => p.state === 'ok'), bad = ps.filter(p => p.state && p.state !== 'ok');
+  if (!ps.length) return '体检完成';
+  if (!bad.length) return `体检完成：${ok.length} 家全部已登录`;
+  return `体检完成：${ok.length} 家正常，${bad.length} 家掉线（${bad.map(p => p.name || PN[p.id] || p.id).join('、')}）`;
+}
+function noteDoctorDone(h) {
+  const docs = (O.actions || []).filter(x => x.type === 'doctor' && x.done && x.endedAt);
+  if (!doctorPrimed) { for (const a of docs) toasted.add(`${a.startedAt}|${a.platform || ''}`); doctorPrimed = true; return; }
+  for (const a of docs) {
+    const k = `${a.startedAt}|${a.platform || ''}`;
+    if (toasted.has(k)) continue;
+    toasted.add(k);
+    toast(doctorMsg(a, h), 4200);
+  }
+}
+const dayStr = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const gainN = (p, n) => { const t = dayStr(new Date()), b = dayStr(new Date(Date.now() - n * 864e5)); return F[p] && F[p][t] != null && F[p][b] != null ? F[p][t] - F[p][b] : null; };
+const latest = (p) => { const d = Object.keys(F[p] || {}).sort(); return d.length ? { day: d[d.length - 1], total: F[p][d[d.length - 1]], n: d.length } : null; };
+const M = (e, p) => ((e.tasks.find(t => t.platform === p) || {}).m) || null;
+const busy = () => O.actions.some(a => !a.done);
+const abtn = (a, text, cls = '', cf = '', label = '') => `<button type="button"${label ? ` aria-label="${esc(label)}"` : ''} class="btn ${cls}" ${busy() && !['mark', 'login', 'toggle-platform'].includes(a.type) ? 'disabled' : ''} data-act='${esc(JSON.stringify(a))}' data-confirm="${esc(cf)}">${text}</button>`;
+const tile = (lab, val, sub = '') => `<div class="panel tile"><div class="lab">${lab}</div><div class="val">${val}</div><div class="dl">${sub}</div></div>`;
+const sec = (t, note = '') => `<div class="sec"><h2>${t}</h2><span class="note">${note}</span></div>`;
+const epc = (x) => `<span class="epc">${x.covers.length ? `<img src="/cover?id=${encodeURIComponent(x.id)}&k=${x.covers.includes('4x3') ? '4x3' : x.covers[0]}&v=${x.coverVer || ''}" alt="">` : '<i></i>'}<span><b>${esc(x.nick)}</b><small>第 ${esc(x.episode)} 期 · ${when(x.schedule || x.createdAt).split(' ')[0]}</small></span></span>`;
+const samplesOf = (e) => PL.map(p => ({ name: PN[p], pts: O.samples.filter(s => s.episode_id === e.id && s.platform === p && s.views != null).map(s => [Date.parse(s.ts + ':00Z'), s.views]) })).filter(s => s.pts.length).sort((a, b) => b.pts[b.pts.length - 1][1] - a.pts[a.pts.length - 1][1]);
+let after = () => {};
+let trafficPage = 0, trafficSource = 'projects', accountTraffic = null, trafficRequest = 0;
+
+function vTraffic() {
+  const hasAccounts = accountTraffic?.accounts?.length;
+  const hasProjects = O.episodes.some(e => e.views > 1);
+  const sources = hasAccounts ? `<div class="btns traffic-switch"><button type="button" class="btn" data-traffic-source="projects" aria-pressed="${trafficSource === 'projects'}">发布工程</button><button type="button" class="btn" data-traffic-source="account" aria-pressed="${trafficSource === 'account'}">账号作品</button></div>` : '';
+  if (hasAccounts && trafficSource === 'account') return sources + vAccountTraffic();
+  return sources + vProjectTraffic() + (accountTraffic?.error ? `<p class="note" role="status">账号流量暂不可用：${esc(accountTraffic.error)}</p>` : '');
+}
+
+function vAccountTraffic() {
+  const { accounts, videos, statuses, history, direct } = accountTraffic;
+  const name = id => accounts.find(a => a.id === id)?.name || id;
+  const platform = id => accounts.find(a => a.id === id)?.platform || id;
+  const pageCount = Math.max(1, Math.ceil(videos.length / 50));
+  trafficPage = Math.min(trafficPage, pageCount - 1);
+  const rows = videos.slice(trafficPage * 50, (trafficPage + 1) * 50);
+  const total = key => statuses.every(r => r.syncedAt) && videos.every(v => v[key] != null) ? sum(videos, key) : null;
+  const lines = accounts.map(({ id, platform, name }) => ({ platform, name, pts: history.filter(h => h.platform === id && h.views != null).map(h => [Date.parse(h.day + 'T12:00:00+08:00'), h.views]) })).filter(s => s.pts.length > 1);
+  after = () => { const el = $('#account-lines'); if (el) drawLines(el, lines); };
+  const button = (action, label, css = '') => `<button type="button" class="btn ${css}" data-account-action='${esc(JSON.stringify(action))}' ${action.type === 'metricsAccounts' && busy() ? 'disabled' : ''}>${esc(label)}</button>`;
+  const running = O.actions.some(a => a.type === 'metricsAccounts' && !a.done);
+  const last = O.actions.find(a => a.type === 'metricsAccounts' && a.done);
+  return `<div class="h1">流量</div><p class="lead">这里汇总抖音和小红书的账号作品。视频号数据请查看「发布工程」。</p>
+  <div class="btns traffic-switch">${button({type:'metricsAccounts'}, running ? '采集中…' : '采集账号流量', 'pri')}${abtn({type:'followers'}, '采集粉丝')}${last && !last.ok ? `<span role="status">${esc(last.tail.trim().split('\n').at(-1) || '采集失败')}</span>` : ''}</div>
+  <div class="grid g3">${tile('作品',fmt(videos.length))}${tile('累计播放',fmt(total('views')))}${tile('累计点赞',fmt(total('likes')))}</div>
+  ${sec('账号')}<div class="panel"><div class="tw"><table><thead><tr><th>账号</th><th class="n">作品</th><th>上次成功</th><th>采集结果</th></tr></thead><tbody>${statuses.map(st => `<tr><td>${logo(platform(st.id))}${esc(name(st.id))}</td><td class="n">${fmt(st.count)}</td><td>${when(st.syncedAt) || '未采集'}</td><td role="status">${esc(st.error || (st.syncedAt ? '已采集' : '未采集'))}</td></tr>`).join('')}</tbody></table></div></div>
+  ${sec('作品')}<div class="panel"><div class="tw"><table><thead><tr><th>作品</th><th>账号</th><th>发布</th><th class="n">播放</th><th class="n">赞</th><th class="n">评论</th><th class="n">收藏</th><th class="n">转发</th></tr></thead><tbody>${rows.map(v => `<tr><td>${safeUrl(v.url) ? `<a href="${safeUrl(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a>` : esc(v.title)}</td><td>${esc(name(v.platform))}</td><td>${when(v.publishedAt).split(' ')[0] || '–'}</td>${['views','likes','comments','favorites','shares'].map(k => `<td class="n">${fmt(v[k])}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="8">还没有作品数据。</td></tr>'}</tbody></table></div></div>
+  ${pageCount > 1 ? `<div class="btns traffic-switch"><button type="button" class="btn" data-traffic-page="${trafficPage-1}" ${trafficPage === 0 ? 'disabled' : ''}>上一页</button><span>${trafficPage+1} / ${pageCount}</span><button type="button" class="btn" data-traffic-page="${trafficPage+1}" ${trafficPage === pageCount-1 ? 'disabled' : ''}>下一页</button></div>` : ''}
+  ${lines.length ? `${sec('累计播放走势')}<div class="panel"><div class="chartbox" id="account-lines"></div></div>` : ''}
+  ${sec('粉丝', '每天采一次')}<div class="panel"><div class="tw"><table><thead><tr><th>平台</th><th class="n">现在</th><th class="n">今日</th><th class="n">近 7 天</th><th class="n">近 30 天</th></tr></thead><tbody>${PL.map(p => { const l = latest(p); return l ? `<tr><td>${logo(p)}${esc(PN[p])}</td><td class="n"><b>${fmt(l.total)}</b></td>${[1,7,30].map(n => `<td class="n">${gainN(p,n) == null ? '–' : sgn(gainN(p,n))}</td>`).join('')}</tr>` : ''; }).join('')}</tbody></table></div></div>`;
+}
+
+function vProjectTraffic() {
+  const eps = O.episodes.filter(e => e.views > 1); if (!eps.length) return `<div class="h1">流量</div><p class="lead">还没采到流量。</p>${abtn({ type: 'metrics' }, '现在采一次', 'pri')}`;
+  const all = sum(eps, 'views'), it = sum(eps, 'inter'), byP = PL.map(p => ({ p, v: eps.reduce((s, e) => s + ((M(e, p) || {}).views || 0), 0) })).sort((a, b) => b.v - a.v);
+  const e = eps.find(x => x.id === pick) || eps[0], rows = PL.map(p => ({ p, m: M(e, p), t: e.tasks.find(t => t.platform === p) })).filter(r => r.m), mx = Math.max(...rows.map(r => r.m.views || 0), 1);
+  after = () => { const el = $('#c-line'); if (el) drawLines(el, samplesOf(e)); };
+  return `<div class="h1">流量</div><p class="lead">每一期在每个平台的播放和互动。每天上午采一次；新发的一期头三天每 6 小时采一次。</p>
+  <div class="grid g4">${tile('累计播放', fmt(all), `${eps.length} 期合计`)}${tile('累计互动', fmt(it), `互动率 ${pct(it, all, 1)}`)}${tile('平均每期播放', fmt(all / eps.length))}${tile('播放最多的平台', PN[byP[0].p], `${fmt(byP[0].v)}，占 ${pct(byP[0].v, all)}`)}</div>
+  ${sec('每期 × 平台', '格子里是播放数，细条是这一期里的占比')}
+  <div class="panel"><div class="tw"><table><thead><tr><th>期</th>${PL.map(p => `<th class="n">${logo(p)}${PN[p]}</th>`).join('')}<th class="n">合计</th><th class="n">互动率</th></tr></thead><tbody>
+    ${eps.map(x => { const m2 = Math.max(...PL.map(p => (M(x, p) || {}).views || 0), 1); return `<tr><td><a href="#/ep/${encodeURIComponent(x.id)}" title="${esc(x.name)}">${epc(x)}</a></td>${PL.map(p => { const m = M(x, p); return `<td class="n">${m ? fmt(m.views) : '–'}<span class="cellbar"><i style="width:${m ? (m.views / m2 * 100).toFixed(0) : 0}%"></i></span></td>`; }).join('')}<td class="n"><b>${fmt(x.views)}</b></td><td class="n">${pct(x.inter, x.views, 1)}</td></tr>`; }).join('')}</tbody></table></div></div>
+  ${sec(`${esc(e.nick)} · 各平台明细`, eps.length > 1 ? eps.map(x => `<a href="#/traffic" data-pick="${esc(x.id)}" style="margin-left:12px;${x.id === e.id ? 'color:var(--accent);font-weight:600' : ''}" title="${esc(x.name)}">${esc(x.nick)}</a>`).join('') : '')}
+  <div class="panel"><div class="tw"><table><thead><tr><th>平台</th><th class="n">播放</th><th class="n">赞</th><th class="n">评论</th><th class="n">收藏</th><th class="n">转发</th><th class="n">互动率</th><th class="n">收藏率</th><th></th></tr></thead><tbody>
+    ${rows.sort((a, b) => b.m.views - a.m.views).map(r => { const u = safeUrl(r.t && r.t.url); return `<tr><td>${logo(r.p)}${PN[r.p]}</td><td class="n"><b>${fmt(r.m.views)}</b><span class="cellbar"><i style="width:${(r.m.views / mx * 100).toFixed(0)}%"></i></span></td><td class="n">${fmt(r.m.likes)}</td><td class="n">${fmt(r.m.comments)}</td><td class="n">${fmt(r.m.favorites)}</td><td class="n">${fmt(r.m.shares)}</td><td class="n">${r.m.views ? pct(inter(r.m), r.m.views, 1) : '–'}</td><td class="n">${r.m.views && r.m.favorites != null ? pct(r.m.favorites, r.m.views, 1) : '–'}</td><td class="n">${u ? `<a href="${u}" target="_blank" rel="noopener">打开 ↗</a>` : ''}</td></tr>`; }).join('')}</tbody></table></div></div>
+  ${sec(`${esc(e.nick)} · 播放走势`, '每次采样一个点')}<div class="panel"><div class="chartbox" id="c-line"></div></div>
+  ${sec('粉丝', '每天采一次')}
+  <div class="panel"><div class="tw"><table><thead><tr><th>平台</th><th class="n">现在</th><th class="n">今日</th><th class="n">近 7 天</th><th class="n">近 30 天</th><th class="n">已记录</th></tr></thead><tbody>
+    ${PL.map(p => { const l = latest(p); const g = (n) => { const v = gainN(p, n); return v == null ? '<span style="color:var(--t3)">–</span>' : sgn(v); }; return l ? `<tr><td>${logo(p)}${PN[p]}</td><td class="n"><b>${fmt(l.total)}</b></td><td class="n">${g(1)}</td><td class="n">${g(7)}</td><td class="n">${g(30)}</td><td class="n">${l.n} 天</td></tr>` : ''; }).join('')}</tbody></table></div></div>
+  <div class="btns" style="margin-top:18px">${abtn({ type: 'metrics' }, '现在采一次流量')}${abtn({ type: 'followers' }, '现在采一次粉丝')}</div>`;
+}
+
+function vCalendar() {
+  // 日历：上周、这周、下两周，每天列出这天发的期（已发布 / 已定时 / 等你点 / 计划中）
+  const DAY = 864e5, now = new Date(), dow = (now.getDay() + 6) % 7, mon0 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dow - 7);
+  const days = Array.from({ length: 28 }, (_, i) => new Date(mon0.getTime() + i * DAY)), key = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  // 还在等你点发布的平台不跟着整期走，单独落在今天，所以期卡片只统计其余平台
+  const PEND = ['awaiting_user', 'filled'];
+  const st = (e) => { const live = e.tasks.filter(t => !PEND.includes(t.state)), s = live.map(t => t.state), todoN = e.tasks.length - live.length; if (!live.length) return ['todo', '等你点发布']; return s.some(x => ['failed', 'not_logged_in'].includes(x)) ? ['bad', '异常'] : s.every(x => x === 'published' || x === 'skipped') ? (todoN ? ['ok', `已发 ${s.filter(x => x === 'published').length}/${e.tasks.length} 家`] : ['ok', '已发布']) : s.some(x => x === 'published') ? ['ok', '已发 · 部分待发'] : s.some(x => x === 'planned') ? ['plan', '计划中'] : ['sch', '已定时']; };
+  const today = key(now);
+  const by = {}; for (const e of O.episodes) { const d = new Date(e.publishAt || e.schedule || e.createdAt); (by[key(d)] ||= []).push(e); }
+  // 平台级落格：等发布的放今天；已发布但不在期锚点那天的平台，按它自己的发布时间单独落一天
+  const whenMs = (s) => { if (!s) return NaN; const x = String(s).replace(' ', 'T'); return Date.parse(x); };
+  for (const e of O.episodes) {
+    const aK = key(new Date(e.publishAt || e.schedule || e.createdAt));
+    for (const t of e.tasks) {
+      const ms = whenMs(t.publishedAt);
+      if (PEND.includes(t.state)) { (by[today] ||= []).push({ ...e, __solo: t }); continue; }
+      if (t.state === 'published' && Number.isFinite(ms)) { const k = key(new Date(ms)); if (k !== aK) (by[k] ||= []).push({ ...e, __solo: t }); }
+    }
+  }
+  const upcoming = O.episodes.filter(e => e.schedule && Date.parse(e.schedule) > Date.now()).length;
+  return `<div class="h1">日历</div><p class="lead">上周到未来两周的分发安排。${upcoming ? `接下来还有 <b>${upcoming}</b> 期要发。` : '接下来没有排期，可以用 <code>hub plan</code> 把下一期放进来。'}</p>
+  <div class="panel cal"><div class="cal-h">${'一二三四五六日'.split('').map(x => `<div>周${x}</div>`).join('')}</div><div class="cal-g">${days.map(d => { const k = key(d), list = by[k] || [];
+    return `<div class="cal-d${k === today ? ' today' : ''}${d < new Date(now.getFullYear(), now.getMonth(), now.getDate()) ? ' past' : ''}"><div class="cal-n">${d.getDate() === 1 || d === days[0] ? `${d.getMonth() + 1}/` : ''}${d.getDate()}${k === today ? '<span>今天</span>' : ''}</div>
+      ${list.map(e => { const img = e.covers.length ? `<img src="/cover?id=${encodeURIComponent(e.id)}&k=${e.covers.includes('3x4') ? '3x4' : e.covers[0]}&v=${e.coverVer || ''}" alt="">` : ''; if (e.__solo) { const sv = e.__solo, pend = PEND.includes(sv.state), ms = whenMs(sv.publishedAt), at = Number.isFinite(ms) ? new Date(ms) : null, label = pend ? sv.name : (sv.publishedTitle || sv.title || sv.name); return `<a class="cal-e ${pend ? 'todo' : 'ok'}" href="#/ep/${encodeURIComponent(e.id)}" title="${esc(e.name)} · ${esc(label)}">${img}<div><b>${esc(label)}</b><span><i></i>${pend ? '等你点发布' : `${esc(sv.name)} · ${at ? pad(at.getHours()) + ':' + pad(at.getMinutes()) + ' · ' : ''}已发布`}</span></div></a>`; } const [c, t] = st(e), at = new Date(e.publishAt || e.schedule || e.createdAt);
+        const pts = e.tasks.filter(x => x.state === 'published' && Number.isFinite(whenMs(x.publishedAt))).map(x => ({ p: PN[x.platform] || x.name, ms: whenMs(x.publishedAt) })).sort((a, b) => a.ms - b.ms);
+        const hm = (ms) => { const d2 = new Date(ms); return pad(d2.getHours()) + ':' + pad(d2.getMinutes()); };
+        const spanT = pts.length > 1 && hm(pts[0].ms) !== hm(pts[pts.length - 1].ms) ? hm(pts[0].ms) + '–' + hm(pts[pts.length - 1].ms) : pad(at.getHours()) + ':' + pad(at.getMinutes());
+        const tip = pts.map(x => x.p + ' ' + hm(x.ms)).join(' / ');
+        return `<a class="cal-e ${c}" href="#/ep/${encodeURIComponent(e.id)}" title="${esc(e.name)}${tip ? ' · ' + esc(tip) : ''}">${img}<div><b>${esc(e.nick)}</b><span><i></i>${spanT} · ${t}${e.views > 1 ? ' · ' + fmt(e.views) : ''}</span></div></a>`; }).join('')}</div>`; }).join('')}</div></div>
+  <div class="cal-lg"><span><i class="ok"></i>已发布</span><span><i class="sch"></i>已定时</span><span><i class="todo"></i>等你点发布</span><span><i class="plan"></i>计划中</span><span><i class="bad"></i>异常</span></div>`;
+}
+function vArchive() {
+  if (!O.episodes.length) return `<div class="h1">档案</div><p class="lead">还没有登记的期数。</p>`;
+  return `<div class="h1">档案</div><p class="lead">每一期发了什么、发到哪、数据怎么样。</p>
+  <div class="wall">${O.episodes.map(e => `<a class="panel poster" href="#/ep/${encodeURIComponent(e.id)}"><div class="im" style="${e.covers.length ? `background-image:url('/cover?id=${encodeURIComponent(e.id)}&k=${e.covers.includes('4x3') ? '4x3' : e.covers[0]}&v=${e.coverVer || ''}')` : ''}"></div>
+    <div class="tx"><div class="ep">第 ${esc(e.episode)} 期 · ${when(e.publishAt || e.schedule || e.createdAt)}</div><h3>${esc(e.name)}</h3><div class="mt"><span class="gpill">${e.views > 1 ? fmt(e.views) + ' 播放' : '还没有播放数据'}</span><span class="gpill">${e.tasks.filter(t => t.state === 'published').length}/${e.tasks.filter(t => t.state !== 'skipped').length} 已发布</span></div></div></a>`).join('')}</div>`;
+}
+
+const archiveNotesLabel = a => [a.series, a.episode == null ? '' : `第 ${a.episode} 期`].filter(Boolean).join(' · ');
+function archiveNotesHTML(a) {
+  const section = (p, i) => `<fieldset><legend>${esc(p.name)}</legend>
+    <label>标题<input name="p${i}-title" maxlength="200" value="${esc(p.edits.title ?? p.original.title)}"></label>
+    <label>正文<textarea name="p${i}-body" maxlength="3000">${esc(p.edits.body ?? p.original.body)}</textarea></label>
+    <label>标签<input name="p${i}-tags" maxlength="300" value="${esc(p.edits.tags ?? p.original.tags)}"></label>
+    <button type="button" class="btn" data-reset-platform="${i}">恢复原文案</button></fieldset>`;
+  return `<details class="panel archive-notes"><summary><b>查看或编辑本地档案</b><span data-archive-metadata>${esc(archiveNotesLabel(a))}</span></summary>
+    <p>保存只更新本地档案，不修改发布工程、发布存档或平台上的作品。</p>
+    <form id="archive-notes-form">
+      <label>视频系列（可选）<input name="series" maxlength="120" value="${esc(a.series)}"></label>
+      <label>期数（可选）<input name="episode" type="number" min="1" step="1" max="9007199254740991" value="${esc(a.episode ?? '')}"></label>
+      <label>审核备注<textarea name="notes" maxlength="3000">${esc(a.notes)}</textarea></label>
+      ${a.platforms.map(section).join('')}
+      <div class="btns"><button type="submit" class="btn pri">保存本地档案</button><span role="status"></span></div>
+    </form></details>`;
+}
+
+function bindArchiveNotes(id, a) {
+  const form = $('#archive-notes-form');
+  if (!form || !a || form.dataset.bound) return;
+  form.dataset.bound = "true";
+  const status = form.querySelector('[role="status"]');
+  const names = ['title', 'body', 'tags'];
+  const controls = [...form.elements];
+  const baseline = new Map(controls.filter(el => el.name).map(el => [el.name, el.value]));
+  const resetting = new Set();
+  for (const reset of form.querySelectorAll('[data-reset-platform]')) reset.addEventListener('click', () => {
+    const i = +reset.dataset.resetPlatform;
+    resetting.add(i);
+    for (const key of names) form.elements.namedItem(`p${i}-${key}`).value = a.platforms[i].original[key];
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const val = key => form.elements.namedItem(key).value;
+    const changes = {};
+    for (const key of ['series', 'episode', 'notes']) if (val(key) !== baseline.get(key))
+      changes[key] = key === 'episode' ? (val(key) ? Number(val(key)) : null) : val(key);
+    for (const [i, p] of a.platforms.entries()) {
+      const fields = {};
+      for (const key of names) {
+        const name = `p${i}-${key}`;
+        if (resetting.has(i) && val(name) === p.original[key]) fields[key] = null;
+        else if (val(name) !== baseline.get(name) || resetting.has(i)) fields[key] = val(name);
+      }
+      if (Object.keys(fields).length) (changes.platforms ??= {})[p.id] = fields;
+    }
+    if (!Object.keys(changes).length) { status.textContent = '没有修改'; return; }
+    for (const control of controls) control.disabled = true;
+    status.textContent = '';
+    try {
+      const result = await fetch('/api/archive-notes?id=' + encodeURIComponent(id), {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ revision: a.revision, changes }),
+      });
+      const value = await result.json();
+      if (!result.ok) throw new Error(value.error || '保存失败');
+      a = value;
+      form.closest('details').querySelector('[data-archive-metadata]').textContent = archiveNotesLabel(a);
+      for (const control of controls) if (control.name) baseline.set(control.name, control.value);
+      resetting.clear();
+      status.textContent = '已保存本地档案';
+    } catch (error) { status.textContent = error.message || '保存失败'; }
+    finally { for (const control of controls) control.disabled = false; }
+  });
+}
+
+async function vEpisode(id) {
+  const e = await api('/api/episode?id=' + encodeURIComponent(id)), [t1, t2] = e.name.split(/[｜|]/).map(x => x.trim());
+  const a = await api('/api/archive-notes?id=' + encodeURIComponent(id)).catch(() => null);
+  const todo = e.tasks.filter(t => ['awaiting_user', 'filled'].includes(t.state));
+  after = () => { const el = $('#c-line'); if (el) drawLines(el, samplesOf(e)); bindArchiveNotes(id, a); };
+  return `<a class="back" href="#/archive">‹ 档案</a>
+  <div class="panel ephero">${e.covers.length ? `<img src="/cover?id=${encodeURIComponent(e.id)}&k=${e.covers.includes('4x3') ? '4x3' : e.covers[0]}&v=${e.coverVer || ''}" alt="">` : '<div></div>'}
+    <div><div class="eyebrow">第 ${esc(e.episode)} 期</div><div class="h1" style="margin:6px 0">${esc(t1)}</div>${t2 ? `<p class="lead" style="margin:0 0 14px">${esc(t2)}</p>` : ''}
+      <div style="display:flex;gap:34px;flex-wrap:wrap;margin:6px 0 16px"><div><div class="lab" style="font-size:12px;color:var(--t3)">全平台播放</div><div class="val">${e.views > 1 ? fmt(e.views) : '–'}</div></div><div><div style="font-size:12px;color:var(--t3)">互动</div><div class="val">${e.views > 1 ? fmt(e.inter) : '–'}</div></div><div><div style="font-size:12px;color:var(--t3)">互动率</div><div class="val">${e.views > 1 ? pct(e.inter, e.views, 1) : '–'}</div></div><div><div style="font-size:12px;color:var(--t3)">已发布</div><div class="val">${e.tasks.filter(t => t.state === 'published').length}/${e.tasks.length}</div></div></div>
+      <dl class="kv"><dt>发布时间</dt><dd>${e.publishAt ? when(e.publishAt) : e.schedule ? when(e.schedule) : '立即发布'}${e.publishAt && e.schedule ? `<span style="color:var(--t3);font-size:12px;margin-left:8px">计划 ${when(e.schedule)}</span>` : ''}</dd>${e.durationSec ? `<dt>时长</dt><dd>${Math.floor(e.durationSec / 60)} 分 ${Math.round(e.durationSec % 60)} 秒</dd>` : ''}${e.campaign ? `<dt>链接标记</dt><dd>${esc(e.campaign)}</dd>` : ''}<dt>工程里有</dt><dd>${e.files.map(esc).join('、') || '读不到工程目录'}</dd></dl>
+      <div class="btns" style="margin-top:16px">${abtn({ type: 'sync', id: e.id }, '取链接、对状态', 'pri')}${abtn({ type: 'metrics', id: e.id }, '采这一期的流量')}</div></div></div>
+  ${todo.length ? `${sec('等你点发布')}<div class="panel">${todo.map(t => `<div class="prow">${logo(t.platform)}<span class="n" style="width:auto;margin-right:auto">${esc(PN[t.platform] || t.name)}<span style="color:var(--t3);margin-left:10px;font-size:12px">${esc(t.detail)}</span></span>${abtn({ type: 'mark', id: e.id, platform: t.platform, state: 'published' }, '我已发布', '', `确认「${t.name}」已经发出去了？`)}</div>`).join('')}</div>` : ''}
+  ${sec('各平台')}
+  <div class="panel"><div class="tw"><table><thead><tr><th>平台</th><th>状态</th><th>发布</th><th class="n">播放</th><th class="n">赞</th><th class="n">评论</th><th class="n">收藏</th><th class="n">转发</th><th class="n">互动率</th><th></th></tr></thead><tbody>
+    ${PL.map(p => e.tasks.find(t => t.platform === p)).filter(Boolean).map(t => { const m = t.m || {}, u = safeUrl(t.url); return `<tr><td>${logo(t.platform)}${esc(PN[t.platform] || t.name)}</td><td>${chip(t)}</td><td style="font-size:12.5px;color:var(--t3)">${t.publishedAt ? esc(String(t.publishedAt).slice(5, 16)) : '–'}</td><td class="n"><b>${fmt(m.views)}</b></td><td class="n">${fmt(m.likes)}</td><td class="n">${fmt(m.comments)}</td><td class="n">${fmt(m.favorites)}</td><td class="n">${fmt(m.shares)}</td><td class="n">${m.views ? pct(inter(m), m.views, 1) : '–'}</td><td class="n">${u ? `<a href="${u}" target="_blank" rel="noopener">打开 ↗</a>` : `<span style="color:var(--t3)">${esc(t.detail).slice(0, 18)}</span>`}</td></tr>`; }).join('')}</tbody></table></div></div>
+  ${e.reviews && e.reviews.length ? `${sec('复盘', '同龄对比：拿上一期发布后同样天数的数据比')}<div class="panel"><div class="tw"><table><thead><tr><th>发布后</th><th class="n">全平台播放</th><th class="n">互动率</th><th>上一期同龄</th><th class="n">对比</th><th class="n">期间涨粉</th></tr></thead><tbody>
+    ${e.reviews.map(r => `<tr><td><b>第 ${r.age} 天</b>${r.partial ? '<span style="color:var(--t3);font-size:12px;margin-left:6px">进行中</span>' : ''}</td><td class="n"><b>${fmt(r.views)}</b></td><td class="n">${pct(r.ints, r.views, 1)}</td><td>${r.prev ? `「${esc(r.prev.nick)}」${fmt(r.prev.views)}` : '<span style="color:var(--t3)">没有可比的上一期</span>'}</td><td class="n">${r.prev && r.prev.views ? (r.views >= r.prev.views ? `<b style="color:var(--good)">${(r.views / r.prev.views).toFixed(1)} 倍</b>` : `<b style="color:var(--crit)">${pct(r.views, r.prev.views, 0)}</b>`) : '–'}</td><td class="n">${r.fans ? (r.fans > 0 ? '+' : '') + fmt(r.fans) : '–'}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+  ${sec('播放走势', '每次采样一个点')}<div class="panel"><div class="chartbox" id="c-line"></div></div>
+  ${a ? archiveNotesHTML(a) : ''}
+  ${sec('当时发的文案', e.snapshotAt ? `存档于 ${when(e.snapshotAt)}` : '没有存档，显示的是工程目录里现在的内容')}
+  <div class="panel">${PL.map(p => e.tasks.find(t => t.platform === p)).filter(Boolean).map(t => `<details><summary>${logo(t.platform)}<b>${esc(PN[t.platform] || t.name)}</b><span>${esc(t.copy.title || t.copy.body.slice(0, 50))}</span></summary>${t.copy.title ? `<div class="copy"><b>${esc(t.copy.title)}</b></div>` : ''}${t.copy.body ? `<div class="copy">${esc(t.copy.body)}</div>` : ''}${t.copy.tags.length ? `<div style="margin-top:8px;font-size:12.5px;color:var(--t3)">${t.copy.tags.map(x => '#' + esc(x)).join('  ')}</div>` : ''}${t.shot ? `<img class="shot" loading="lazy" src="/shot?id=${encodeURIComponent(e.id)}&p=${t.platform}" alt="提交前的页面截图">` : ''}</details>`).join('')}</div>
+  ${sec('过程记录')}<div class="panel"><div class="mono">${e.logs.length ? e.logs.map(l => { let r = l.result || ''; try { const j = JSON.parse(r); r = [j.status, j.url, j.note].filter(Boolean).join('  '); } catch {} return `${when(l.ts)}  ${esc(PN[l.platform] || l.platform || '-')}  ${esc(l.action)}  ${esc(r)}`; }).join('\n') : '没有记录'}</div></div>`;
+}
+
+// Older servers exposed the webhook instead of a configured flag. Never render it.
+const itg = () => I || {feishu:{}};
+const feishuConfigured = (f = itg().feishu) => !!(f.configured ?? f.webhook);
+const fsState = (f) => {
+  if (!feishuConfigured(f)) return '<span class="istate idle">未配置</span>';
+  const t = f.lastTest;
+  if (!t) return '<span class="istate idle">未测试</span>';
+  const hm = esc(String(t.ts || '').slice(11, 16));
+  return t.ok ? `<span class="istate ok">✓ 已连接${hm ? ` · 上次测试 ${hm}` : ''}</span>` : `<span class="istate bad">✗ ${esc(t.error || '测试失败')}</span>`;
+};
+let fsDraft = null;
+function captureFsDraft() { const el = $('#fs-webhook'); if (el) fsDraft = el.value; }
+function paintFs() {
+  const el = $('#fs-state'); if (el) el.innerHTML = fsState(itg().feishu);
+  const wh = $('#fs-webhook'); if (wh && fsDraft != null) wh.value = fsDraft;
+  const cb = $('#fs-login'); if (cb) { cb.checked = !!itg().feishu.login; cb.disabled = !feishuConfigured(); }
+}
+
+async function postJson(url, fields) {
+  const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) throw new Error(result?.error || '操作失败');
+  return result;
+}
+function feishuFields() {
+  const webhook = $('#fs-webhook').value.trim();
+  return webhook ? { webhook } : {};
+}
+async function saveFeishu(login) {
+  const fields = feishuFields();
+  I.feishu = (await postJson('/api/integrations/feishu', { ...fields, login })).feishu;
+  fsDraft = null;
+  if ($('#fs-webhook')) $('#fs-webhook').value = '';
+  paintFs();
+}
+
+function platformRow(p) {
+  const name = p.name || PN[p.id] || p.id;
+  const [style, icon, state] = p.disabled ? ['off', '–', '已停用'] : p.state === 'ok' ? ['published', '✓', '已登录'] : p.state === 'out' ? ['not_logged_in', '✕', '未登录'] : ['idle', '?', '未检查'];
+  const note = p.disabled ? '停用期间暂停体检和账号数据采集' : p.reason || (p.day ? `上次检查 ${p.day}` : '还没检查过');
+  const login = p.state === 'ok' ? '打开后台' : '去登录';
+  const toggle = p.disabled ? '启用' : '停用';
+  // An account ID is not accepted by the publisher's base-platform actions.
+  const canAct = !p.id.includes('@');
+  return `<div class="prow pl-row${p.disabled ? ' off' : ''}">${logo(p.id)}<span class="pl-name">${esc(name)}<small class="pl-sub">${esc(note)}</small></span>
+    <span class="st-chip ${style}"><i>${icon}</i>${state}</span>
+    ${p.disabled || !canAct ? '' : abtn({type:'doctor', platform:p.id}, '检查', '', '', '检查' + name) + abtn({type:'login', platform:p.id}, login, 'pl-login', '', login + ' · ' + name)}
+    ${canAct ? abtn({type:'toggle-platform', platform:p.id, on:p.disabled}, toggle, '', p.disabled ? '' : `停用${name}？`, toggle + name) : ''}</div>`;
+}
+
+const scheduleNames = { daemon:'自动检查' };
+function scheduleText(rule) {
+  return rule.mode === 'daily' ? '每天 ' + rule.times.join('、') : '每 ' + rule.minutes + ' 分钟';
+}
+function schedulePanel() {
+  const saved = itg().schedules;
+  if (!saved) return '';
+  const keys = ['daemon'];
+  if (!scheduleEditor) return `<dl class="schedule-summary">${keys.map(key => `<div><dt>${scheduleNames[key]}</dt><dd>${esc(scheduleText(saved[key]))}</dd></div>`).join('')}</dl>
+    <button type="button" class="btn" data-edit-schedules>修改时间</button>`;
+  return `<form id="schedule-form" aria-label="自动调度">
+    <div class="grid g2">${keys.map(key => {
+      const rule = scheduleEditor.fields[key], interval = rule.mode === 'interval';
+      return `<fieldset data-schedule="${key}" class="schedule-field"><legend>${scheduleNames[key]}</legend>
+        <label class="lab" for="${key}-mode">调度方式</label>
+        <select class="inp" id="${key}-mode" name="${key}Mode"><option value="interval" ${interval ? 'selected' : ''}>按间隔</option><option value="daily" ${interval ? '' : 'selected'}>每天定点</option></select>
+        <div data-schedule-interval ${interval ? '' : 'hidden'}><label class="lab" for="${key}-minutes">间隔（分钟）</label>
+          <input class="inp" type="number" inputmode="numeric" min="1" max="1440" step="1" required id="${key}-minutes" value="${esc(rule.minutes)}" ${interval ? '' : 'disabled'}></div>
+        <div data-schedule-daily ${interval ? 'hidden' : ''}><label class="lab" for="${key}-times">每天的时间（上海时间）</label>
+          <input class="inp" id="${key}-times" type="text" required placeholder="08:00, 18:30" aria-describedby="${key}-times-hint" value="${esc(rule.times)}" ${interval ? 'disabled' : ''}>
+          <small class="note" id="${key}-times-hint">使用 24 小时制，多个时间用逗号隔开。</small></div>
+        </fieldset>`;
+    }).join('')}</div>
+    <div class="settings-footer"><button class="btn pri" type="submit">保存时间</button><button class="btn" type="button" data-cancel-schedules>取消</button>
+    <span role="status" id="schedule-message"></span></div></form>`;
+}
+function paintSchedules() {
+  const panel = $('#schedule-panel');
+  if (panel) panel.innerHTML = schedulePanel();
+}
+function readScheduleField(row) {
+  const key = row.dataset.schedule;
+  return { mode: row.querySelector('select').value, minutes: row.querySelector('#' + key + '-minutes').value, times: row.querySelector('#' + key + '-times').value };
+}
+
+function vSystem() {
+  const h = O.health, today = new Date().toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' }), cur = O.episodes?.[0], ps = h.platforms || [];
+  const dates = ps.filter(p => !p.disabled && p.day).map(p => p.day);
+  const lastCheck = dates.sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true })).at(-1);
+  return `<div class="h1">系统</div><p class="lead">生活化IP · 三平台精简版。各平台使用独立的登录状态，最后一步由你手动发布。</p>
+  <div class="grid g4">${tile('本机服务','运行中','仅在本机使用')}${tile('工程目录',h.nas?'可用':'未找到','保存成片和封面')}${tile('专用浏览器',h.chrome?'在线':'未打开','用于平台登录和填写')}${tile('平台登录',platformSummary(h), lastCheck ? '最近检查 '+esc(lastCheck):'点击「检查」查看状态')}</div>
+  ${sec('平台', '登录、体检和常用操作；扫码要人在这台电脑前')}
+  <div class="panel"><div class="btns" style="margin-bottom:4px">${abtn({ type: 'doctor' }, '全部检查', 'pri')}${abtn({ type: 'login' }, '打开全部登录页')}${cur ? abtn({ type: 'sync', id: cur.id }, `取「${esc(cur.nick)}」的链接`) : ''}${abtn({ type: 'metrics' }, '采流量')}${abtn({ type: 'followers' }, '采粉丝')}</div>
+    ${ps.map(platformRow).join('') || '<div class="empty">没有平台</div>'}</div>
+  ${itg().schedules ? `${sec('自动调度', '上海时间')}<div class="panel schedule-panel" id="schedule-panel">${schedulePanel()}</div>` : ''}
+  <details class="panel" style="margin-top:18px"><summary style="font-weight:600;cursor:pointer">通知与登录设置（可选）</summary>
+    <div class="panel">
+      <div class="ph"><h3>飞书</h3><span class="note" id="fs-state" role="status">${fsState(itg().feishu)}</span></div>
+      <label class="lab" for="fs-webhook">群机器人 webhook</label>
+      <input class="inp" id="fs-webhook" type="password" autocomplete="off" placeholder="${feishuConfigured() ? '已配置，留空沿用原地址' : 'https://open.feishu.cn/open-apis/bot/v2/hook/…'}">
+      <div class="btns"><button type="button" class="btn pri" data-fs="test">测试发送</button><button type="button" class="btn" data-fs="save" aria-label="保存飞书设置">保存</button></div>
+      <label class="swrow"><input type="checkbox" class="switch" id="fs-login" ${itg().feishu.login ? 'checked' : ''} ${feishuConfigured() ? '' : 'disabled'}><span>用飞书验证码登录 <small>远程打开时推 6 位验证码，替代网页口令</small></span></label>
+    </div>
+  </details>
+  ${O.actions?.length ? `<div class="panel system-actions"><h3>操作记录</h3>${O.actions.map(a => `<div class="prow"><span>${esc(a.label)}</span><span>${a.done ? (a.ok ? '完成' : '出错') : '进行中'}</span>${a.done && !a.ok ? `<span class="d">${esc(a.tail)}</span>` : ''}</div>`).join('')}</div>` : ''}
+  <div class="sys-2col">
+    <div class="panel sys-tasks">
+      <div class="ph"><h3>自动任务</h3></div>
+      <div class="sys-scroll"><dl class="kv"><dt>自动检查</dt><dd>回填发布链接，提醒待确认的任务</dd><dt>每天</dt><dd>采集播放和粉丝数据</dd><dt>发布前</dt><dd>检查待发布平台的登录状态</dd></dl></div>
+    </div>
+    <div class="panel sys-feed">
+      <div class="ph"><h3>最近动态</h3></div>
+      <div class="sys-scroll">${O.feed.map(f => `<div class="fd"><span class="tm">${when(f.ts).split(' ')[1]}</span><span class="ep">${f.nick ? esc(f.nick) : '<span class="plat-tag">平台</span>'}</span><span>${esc(f.platform)}</span><span class="rs">${esc(f.action)}${f.result ? ' · ' + esc(f.result) : ''}</span></div>`).join('') || '<div class="empty" style="height:60px">还没有动态</div>'}</div>
+    </div>
+  </div>`;
+}
+
+async function render(forceSettingsRender = false) {
+  captureFsDraft();
+  const h = location.hash || '#/traffic', key = h.startsWith('#/ep/') ? 'archive' : h.slice(2).split('/')[0], app = $('#app'); after = () => {};
+  const editingSystem = () => key === 'system' && !forceSettingsRender && scheduleEditor && $('#schedule-form');
+  if (!O || editingSystem()) return;
+  let body;
+  try {
+    body = h.startsWith('#/ep/') ? await vEpisode(decodeURIComponent(h.slice(5))) : ({ traffic: vTraffic, calendar: vCalendar, archive: vArchive, system: vSystem }[key] || vTraffic)();
+  } catch (e) { body = `<div class="empty" style="height:40vh">出错了：${esc(e.message)}</div>`; }
+  if (h !== (location.hash || '#/traffic')) return;
+  if (editingSystem()) return;
+  app.innerHTML = topbar(O, key) + body;
+  after();
+  if (fsDraft != null) { const wh = $('#fs-webhook'); if (wh) wh.value = fsDraft; }
+}
+async function load() {
+  try { captureFsDraft(); O = await api('/api/overview'); I = await api('/api/integrations').catch(() => null); const off = offPlatforms(O.health); PL = PL_ALL.filter(p => !off.has(p)); F = {}; for (const r of O.followers) (F[r.platform] ||= {})[r.day] = r.total; noteDoctorDone(O.health); await render(); }
+  catch (e) { if (!O) $('#app').innerHTML = `<div class="empty" style="height:60vh">连不上生活化IP服务（${esc(e.message)}）</div>`; }
+  await refreshAccountTraffic();
+}
+async function refreshAccountTraffic() {
+  if (!O || (location.hash && location.hash !== '#/traffic')) return;
+  const id = ++trafficRequest;
+  const latest = await api('/api/account-traffic').catch(e => ({ error: e.message }));
+  if (id !== trafficRequest || (location.hash && location.hash !== '#/traffic')) return;
+  accountTraffic = latest;
+  await render();
+}
+function poll() { clearInterval(timer); timer = setInterval(async () => { await load(); if (!busy()) { clearInterval(timer); timer = null; } }, 4000); }
+document.addEventListener('input', (e) => {
+  const row = e.target.closest?.('[data-schedule]');
+  if (row && scheduleEditor) scheduleEditor.fields[row.dataset.schedule] = readScheduleField(row);
+});
+document.addEventListener('submit', async (e) => {
+  if (e.target.id === 'schedule-form') {
+    e.preventDefault();
+    const form = e.target;
+    if (!scheduleEditor || form.inert) return;
+    const schedules = { ...scheduleEditor.original };
+    for (const row of form.querySelectorAll('[data-schedule]')) {
+      const field = readScheduleField(row);
+      schedules[row.dataset.schedule] = field.mode === 'interval' ? { mode: 'interval', minutes: Number(field.minutes) }
+        : { mode: 'daily', times: field.times.trim().split(/[,，、\s]+/).filter(Boolean) };
+    }
+    form.inert = true;
+    try {
+      const saved = await postJson('/api/schedules', { schedules, expectedSchedules: scheduleEditor.original });
+      if (I) I.schedules = saved;
+      scheduleEditor = null;
+      paintSchedules();
+      $('[data-edit-schedules]')?.focus();
+      toast('已保存调度时间');
+    } catch (err) { form.querySelector('[role="status"]').textContent = err.message; }
+    finally { form.inert = false; }
+    return;
+  }
+});
+document.addEventListener('click', async (e) => {
+  const editSchedule = e.target.closest('[data-edit-schedules]');
+  if (editSchedule) {
+    editSchedule.disabled = true;
+    try {
+      const saved = await api('/api/schedules');
+      I.schedules = saved;
+      const fields = {};
+      for (const [key, rule] of Object.entries(saved)) {
+        fields[key] = { mode: rule.mode, minutes: String(rule.minutes ?? 60), times: (rule.times || []).join(', ') };
+      }
+      scheduleEditor = { original: saved, fields };
+      paintSchedules();
+      $('#schedule-form select')?.focus();
+    } catch (err) { toast(err.message); }
+    finally { editSchedule.disabled = false; }
+    return;
+  }
+  if (e.target.closest('[data-cancel-schedules]')) {
+    scheduleEditor = null;
+    paintSchedules();
+    $('[data-edit-schedules]')?.focus();
+    return;
+  }
+  const ab = e.target.closest('[data-account-action]');
+  if (ab) {
+    ab.disabled = true;
+    try {
+      const r = await fetch('/api/account-traffic', { method:'POST', headers:{'content-type':'application/json'}, body:ab.dataset.accountAction });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { toast(j.error || '没成功'); return; }
+      toast('已开始，跑完会自动刷新');
+      await load(); poll();
+    } catch (err) { toast(err.message || '没成功'); }
+    finally { ab.disabled = false; }
+    return;
+  }
+  const ts = e.target.closest('[data-traffic-source]'); if (ts) { trafficSource = ts.dataset.trafficSource; await render(); return; }
+  const tp = e.target.closest('[data-traffic-page]'); if (tp) { trafficPage = Math.max(0, Number(tp.dataset.trafficPage) || 0); await render(); return; }
+  const pk = e.target.closest('[data-pick]'); if (pk) { e.preventDefault(); pick = pk.dataset.pick; render(); return; }
+  const control = e.target.closest('[data-fs]');
+  if (control) {
+    I ||= { feishu:{} };
+    control.disabled = true;
+    try {
+      if (control.dataset.fs === 'test') {
+        const result = await postJson('/api/integrations/feishu/test', feishuFields());
+        I.feishu.lastTest = { ...result, ts: new Date().toISOString() };
+        paintFs();
+        toast(result.ok ? '已发送，去飞书看看' : result.error || '发送失败');
+      } else if (control.dataset.fs === 'save') {
+        await saveFeishu($('#fs-login').checked);
+        toast('已保存');
+      }
+    } catch (err) { toast(err.message); }
+    finally { control.disabled = false; }
+    return;
+  }
+  const b = e.target.closest('[data-act]'); if (!b) return; const a = JSON.parse(b.dataset.act);
+  if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
+  b.disabled = true;
+  try {
+    if (a.type === 'toggle-platform') {
+      await postJson('/api/platform-toggle', { platform: a.platform, on: a.on });
+      toast(a.on ? '已启用' : '已停用');
+      await load();
+      return;
+    }
+    await postJson('/api/action', a);
+    toast(a.type === 'doctor' ? (a.platform ? `开始检查${PN[a.platform] || a.platform}…` : '开始全部检查…') : '已开始，跑完会自动刷新');
+    await load(); poll();
+  } catch (err) { toast(err.message); }
+  finally { b.disabled = false; }
+});
+document.addEventListener('change', async (e) => {
+  const row = e.target.closest?.('[data-schedule]');
+  if (scheduleEditor && row && e.target.tagName === 'SELECT') {
+    const interval = e.target.value === 'interval';
+    row.querySelector('[data-schedule-interval]').hidden = !interval;
+    row.querySelector('[data-schedule-daily]').hidden = interval;
+    row.querySelector('input[type="number"]').disabled = !interval;
+    row.querySelector('input[type="text"]').disabled = interval;
+    scheduleEditor.fields[row.dataset.schedule] = readScheduleField(row);
+    return;
+  }
+  if (!I || e.target.id !== 'fs-login') return;
+  if (e.target.id === 'fs-login') {
+    e.target.disabled = true;
+    try { await saveFeishu(e.target.checked); toast(I.feishu.login ? '已开启验证码登录' : '已关闭验证码登录'); }
+    catch (err) { toast(err.message); paintFs(); }
+    return;
+  }
+});
+addEventListener('hashchange', () => { if (!location.hash || location.hash === '#/traffic') load(); else render(); scrollTo(0, 0); });
+addEventListener('resize', () => after());
+load(); setInterval(() => { if (!timer && !document.hidden && !document.querySelector('details[open]')) load(); }, 60000);
+</script>
+</body>
+</html>
